@@ -18,12 +18,31 @@ export interface InfluxConfig {
   cluster_id?: string;
 }
 
+export interface QueryLoggingConfig {
+  enabled: boolean;
+  backend: string;
+  logQueryText: boolean;
+  queryTextMaxLength: number;
+  redactQueryParams: boolean;
+  minDurationMs: number;
+  sampleRate: number;
+  errorsOnly: boolean;
+  logQueryOperations: boolean;
+  logWriteOperations: boolean;
+  logDbOperations: boolean;
+  logTokenOperations: boolean;
+  logHealthChecks: boolean;
+  injectQueryId: boolean;
+  queryIdCommentPrefix: string;
+}
+
 export interface McpServerConfig {
   influx: InfluxConfig;
   server: {
     name: string;
     version: string;
   };
+  queryLogging: QueryLoggingConfig;
 }
 
 /**
@@ -47,6 +66,38 @@ export function loadConfig(): McpServerConfig {
       name: "influxdb-mcp-server",
       version: "1.3.0",
     },
+    queryLogging: loadQueryLoggingConfig(),
+  };
+}
+
+/**
+ * Load query logging configuration from environment variables
+ */
+function loadQueryLoggingConfig(): QueryLoggingConfig {
+  // Check if query logging is enabled
+  const enabled = process.env.ENABLE_QUERY_LOGGING?.toLowerCase() === 'true';
+  
+  // Shorthand: LOG_TO_STDOUT=true is equivalent to ENABLE_QUERY_LOGGING=true + QUERY_LOG_BACKEND=stdout
+  const logToStdout = process.env.LOG_TO_STDOUT?.toLowerCase() === 'true';
+  
+  const backend = process.env.QUERY_LOG_BACKEND || (logToStdout ? 'stdout' : 'null');
+  
+  return {
+    enabled: enabled || logToStdout,
+    backend,
+    logQueryText: process.env.LOG_QUERY_TEXT?.toLowerCase() !== 'false', // Default: true
+    queryTextMaxLength: parseInt(process.env.LOG_QUERY_TEXT_MAX_LENGTH || '10000', 10),
+    redactQueryParams: process.env.REDACT_QUERY_PARAMS?.toLowerCase() === 'true', // Default: false
+    minDurationMs: parseInt(process.env.LOG_MIN_DURATION_MS || '0', 10), // Default: 0 (log all)
+    sampleRate: parseFloat(process.env.LOG_SAMPLE_RATE || '1.0'), // Default: 1.0 (100%)
+    errorsOnly: process.env.LOG_ERRORS_ONLY?.toLowerCase() === 'true', // Default: false
+    logQueryOperations: process.env.LOG_QUERY_OPERATIONS?.toLowerCase() !== 'false', // Default: true
+    logWriteOperations: process.env.LOG_WRITE_OPERATIONS?.toLowerCase() !== 'false', // Default: true
+    logDbOperations: process.env.LOG_DB_OPERATIONS?.toLowerCase() !== 'false', // Default: true
+    logTokenOperations: process.env.LOG_TOKEN_OPERATIONS?.toLowerCase() === 'true', // Default: false (security)
+    logHealthChecks: process.env.LOG_HEALTH_CHECKS?.toLowerCase() === 'true', // Default: false (noisy)
+    injectQueryId: process.env.INJECT_QUERY_ID?.toLowerCase() !== 'false', // Default: true when logging enabled
+    queryIdCommentPrefix: process.env.QUERY_ID_COMMENT_PREFIX || '-- query_id:',
   };
 }
 
