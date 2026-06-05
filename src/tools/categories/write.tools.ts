@@ -4,10 +4,12 @@
 
 import { z } from "zod";
 import { InfluxDBMasterService } from "../../services/influxdb-master.service.js";
+import { QueryLoggerService, OperationType } from "../../services/query-logger.service.js";
 import { McpTool } from "../index.js";
 
 export function createWriteTools(
   influxService: InfluxDBMasterService,
+  queryLogger: QueryLoggerService,
 ): McpTool[] {
   return [
     {
@@ -80,14 +82,25 @@ Important: Always specify correct precision parameter to match your timestamp fo
       }),
       handler: async (args) => {
         try {
-          await influxService.write.writeLineProtocol(
-            args.data,
-            args.database,
+          // Wrap write execution with logging
+          await queryLogger.logWrite(
             {
-              precision: args.precision,
-              acceptPartial: args.acceptPartial,
-              noSync: args.noSync,
+              toolName: "write_line_protocol",
+              database: args.database,
+              lineProtocol: args.data,
+              operationType: OperationType.Write,
             },
+            async () => {
+              return await influxService.write.writeLineProtocol(
+                args.data,
+                args.database,
+                {
+                  precision: args.precision,
+                  acceptPartial: args.acceptPartial,
+                  noSync: args.noSync,
+                },
+              );
+            }
           );
 
           return {

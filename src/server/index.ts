@@ -15,8 +15,10 @@ import {
   PingRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 
-import { loadConfig, validateConfig } from "../config.js";
+import { loadConfig, validateConfig, loadQueryLoggingConfig } from "../config.js";
 import { InfluxDBMasterService } from "../services/influxdb-master.service.js";
+import { QueryLoggerService } from "../services/query-logger.service.js";
+import { BackendFactory } from "../services/logging/backend-factory.js";
 import { createTools } from "../tools/index.js";
 import { createResources } from "../resources/index.js";
 import { createPrompts } from "../prompts/index.js";
@@ -30,7 +32,12 @@ export function createServer(): Server {
 
   const influxService = new InfluxDBMasterService(config);
 
-  const tools = createTools(influxService);
+  // Initialize query logging
+  const loggingConfig = loadQueryLoggingConfig();
+  const loggingBackend = BackendFactory.createFromEnv();
+  const queryLogger = new QueryLoggerService(loggingConfig, loggingBackend);
+
+  const tools = createTools(influxService, queryLogger);
   const resources = createResources(influxService);
   const prompts = createPrompts(influxService);
 

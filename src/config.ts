@@ -73,7 +73,7 @@ export function loadConfig(): McpServerConfig {
 /**
  * Load query logging configuration from environment variables
  */
-function loadQueryLoggingConfig(): QueryLoggingConfig {
+export function loadQueryLoggingConfig(): QueryLoggingConfig {
   // Check if query logging is enabled
   const enabled = process.env.ENABLE_QUERY_LOGGING?.toLowerCase() === 'true';
   

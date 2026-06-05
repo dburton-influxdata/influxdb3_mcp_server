@@ -4,10 +4,13 @@
 
 import { z } from "zod";
 import { InfluxDBMasterService } from "../../services/influxdb-master.service.js";
+import { QueryLoggerService, OperationType } from "../../services/query-logger.service.js";
+import { injectQueryId } from "../../helpers/query-id.js";
 import { McpTool } from "../index.js";
 
 export function createQueryTools(
   influxService: InfluxDBMasterService,
+  queryLogger: QueryLoggerService,
 ): McpTool[] {
   return [
     {
@@ -51,13 +54,28 @@ Cloud Dedicated/Clustered & Cloud Serverless (v3) Requirements:
       }),
       handler: async (args) => {
         try {
-          const result = await influxService.query.executeQuery(
-            args.query,
-            args.database,
+          // Wrap query execution with logging
+          const result = await queryLogger.logQuery(
             {
-              format: args.format,
+              toolName: "execute_query",
+              database: args.database,
+              query: args.query,
+              operationType: OperationType.Query,
             },
+            async (queryId) => {
+              // Inject query ID into SQL query for correlation
+              const annotatedQuery = injectQueryId(args.query, queryId);
+              
+              return await influxService.query.executeQuery(
+                annotatedQuery,
+                args.database,
+                {
+                  format: args.format,
+                },
+              );
+            }
           );
+          
           let resultText = "";
           if (args.format === "json") {
             resultText = `Query executed successfully:\n${JSON.stringify(result, null, 2)}`;

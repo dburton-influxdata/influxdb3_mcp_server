@@ -4,10 +4,12 @@
 
 import { z } from "zod";
 import { InfluxDBMasterService } from "../../services/influxdb-master.service.js";
+import { QueryLoggerService } from "../../services/query-logger.service.js";
 import { McpTool } from "../index.js";
 
 export function createTokenTools(
   influxService: InfluxDBMasterService,
+  queryLogger: QueryLoggerService, // Accept but don't use yet (Phase 3)
 ): McpTool[] {
   return [
     {

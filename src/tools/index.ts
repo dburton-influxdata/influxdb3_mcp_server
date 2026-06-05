@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { InfluxDBMasterService } from "../services/influxdb-master.service.js";
+import { QueryLoggerService } from "../services/query-logger.service.js";
 import { createHelpTools } from "./categories/help.tools.js";
 import { createWriteTools } from "./categories/write.tools.js";
 import { createDatabaseTools } from "./categories/database.tools.js";
@@ -27,15 +28,18 @@ export interface McpTool {
 /**
  * Creates all MCP tools by aggregating them from organized categories
  */
-export function createTools(influxService: InfluxDBMasterService): McpTool[] {
+export function createTools(
+  influxService: InfluxDBMasterService,
+  queryLogger: QueryLoggerService,
+): McpTool[] {
   return [
-    ...createHelpTools(influxService),
-    ...createWriteTools(influxService),
-    ...createDatabaseTools(influxService),
-    ...createQueryTools(influxService),
-    ...createTokenTools(influxService),
-    ...createCloudTokenTools(influxService),
-    // ...createSchemaTools(influxService),
-    ...createHealthTools(influxService),
+    ...createHelpTools(influxService, queryLogger),
+    ...createWriteTools(influxService, queryLogger),
+    ...createDatabaseTools(influxService, queryLogger),
+    ...createQueryTools(influxService, queryLogger),
+    ...createTokenTools(influxService, queryLogger),
+    ...createCloudTokenTools(influxService, queryLogger),
+    // ...createSchemaTools(influxService, queryLogger),
+    ...createHealthTools(influxService, queryLogger),
   ];
 }
