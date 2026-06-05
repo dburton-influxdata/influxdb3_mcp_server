@@ -68,6 +68,180 @@ Model Context Protocol (MCP) server for InfluxDB 3 integration. Provides tools, 
 
 ---
 
+## Query Logging (Optional)
+
+The MCP server supports pluggable query logging for audit trails, performance monitoring, and MCP↔InfluxDB correlation. Query logging is **opt-in** and **disabled by default**, with zero performance impact when turned off.
+
+### Features
+
+- **Pluggable Backends**: Log to stdout (Docker logs), Loki (Phase 3), or files (Phase 3)
+- **Query ID Correlation**: Unique UUIDs injected as SQL comments for MCP↔InfluxDB log correlation
+- **Performance Tracking**: Captures duration, result counts, errors, HTTP status codes
+- **Privacy Controls**: Optional query text exclusion, parameter redaction, truncation
+- **Filtering**: Sample rate, minimum duration, errors-only mode
+- **Multi-Backend**: Log to multiple destinations simultaneously (e.g., Loki + File)
+- **Non-Blocking**: Async logging with zero impact on query execution
+
+### Quick Start
+
+**Enable stdout logging** (JSON to console, captured by Docker log drivers):
+
+```bash
+# In your .env file or MCP client config
+ENABLE_QUERY_LOGGING=true
+QUERY_LOG_BACKEND=stdout
+```
+
+**Example logged query** (compact JSON, one line):
+```json
+{"source":"mcp_query_log","query_id":"550e8400-e29b-41d4-a716-446655440000","timestamp_ms":1704067200000,"tool_name":"execute_query","database":"metrics","query":"-- query_id: 550e8400-e29b-41d4-a716-446655440000\nSELECT * FROM cpu WHERE time > now() - 1h","duration_ms":123,"success":true,"result_count":42,"http_status":200,"mcp_server_hostname":"mcp-prod-01"}
+```
+
+### Configuration
+
+All configuration is via environment variables:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ENABLE_QUERY_LOGGING` | `false` | Master switch for query logging |
+| `QUERY_LOG_BACKEND` | `null` | Backend type(s): `null`, `stdout`, `loki`, `file` (comma-separated for multiple) |
+| `LOG_TO_STDOUT` | `false` | Shorthand for `QUERY_LOG_BACKEND=stdout` |
+| `LOG_STDOUT_PRETTY` | `false` | Pretty-print JSON (human-readable, not for prod) |
+| `LOG_QUERY_TEXT` | `true` | Include full query text in logs |
+| `LOG_QUERY_TEXT_MAX_LENGTH` | `10000` | Truncate queries longer than this |
+| `LOG_MIN_DURATION_MS` | `0` | Only log queries slower than this (ms) |
+| `LOG_SAMPLE_RATE` | `1.0` | Sample rate 0.0-1.0 (1.0 = log everything) |
+| `LOG_ERRORS_ONLY` | `false` | Only log failed operations |
+| `LOG_QUERY_OPERATIONS` | `true` | Log `execute_query` tool calls |
+| `LOG_WRITE_OPERATIONS` | `true` | Log `write_line_protocol` tool calls |
+| `LOG_DB_OPERATIONS` | `true` | Log database create/update/delete |
+| `LOG_TOKEN_OPERATIONS` | `false` | Log token operations (security-sensitive) |
+| `LOG_HEALTH_CHECKS` | `false` | Log health checks (noisy) |
+| `INJECT_QUERY_ID` | `true` | Inject query IDs as SQL comments |
+| `QUERY_ID_COMMENT_PREFIX` | `-- query_id:` | SQL comment prefix for query IDs |
+
+### Common Scenarios
+
+**Development: Pretty-print to console**
+```bash
+ENABLE_QUERY_LOGGING=true
+QUERY_LOG_BACKEND=stdout
+LOG_STDOUT_PRETTY=true
+```
+
+**Production: High-volume filtering**
+```bash
+ENABLE_QUERY_LOGGING=true
+QUERY_LOG_BACKEND=stdout
+LOG_MIN_DURATION_MS=100        # Only slow queries
+LOG_SAMPLE_RATE=0.1            # Sample 10% of queries
+LOG_ERRORS_ONLY=false
+```
+
+**Compliance: Full audit trail without query text**
+```bash
+ENABLE_QUERY_LOGGING=true
+QUERY_LOG_BACKEND=file
+LOG_QUERY_TEXT=false           # Exclude sensitive query content
+LOG_QUERY_OPERATIONS=true
+LOG_WRITE_OPERATIONS=true
+LOG_DB_OPERATIONS=true
+LOG_TOKEN_OPERATIONS=true
+```
+
+**Debugging: Errors only**
+```bash
+ENABLE_QUERY_LOGGING=true
+QUERY_LOG_BACKEND=stdout
+LOG_ERRORS_ONLY=true
+```
+
+**Multi-backend: Loki + File** (Phase 3)
+```bash
+ENABLE_QUERY_LOGGING=true
+QUERY_LOG_BACKEND=loki,file
+```
+
+### Log Schema
+
+**Query operations** (`execute_query`):
+```typescript
+{
+  source: "mcp_query_log",
+  query_id: string,              // UUID for correlation
+  timestamp_ms: number,
+  tool_name: "execute_query",
+  database: string,
+  query?: string,                // Optional (controlled by LOG_QUERY_TEXT)
+  duration_ms: number,
+  success: boolean,
+  result_count?: number,
+  error_message?: string,
+  error_stack?: string,
+  http_status: number,
+  mcp_server_hostname?: string
+}
+```
+
+**Write operations** (`write_line_protocol`):
+```typescript
+{
+  source: "mcp_write_log",
+  query_id: string,
+  timestamp_ms: number,
+  tool_name: "write_line_protocol",
+  write_database: string,
+  line_protocol_bytes: number,
+  points_written: number,
+  duration_ms: number,
+  success: boolean,
+  error_message?: string,
+  http_status: number,
+  mcp_server_hostname?: string
+}
+```
+
+### Query ID Correlation
+
+Query IDs are automatically injected as SQL comments:
+
+```sql
+-- query_id: 550e8400-e29b-41d4-a716-446655440000
+SELECT * FROM cpu WHERE time > now() - 1h
+```
+
+This enables **1:1 correlation** between:
+- MCP server query logs (tool invocation, parameters, results)
+- InfluxDB server logs (query planning, execution, errors)
+
+**Example InfluxDB log entry** (with matching query_id):
+```
+2025-01-01T12:00:00Z [INFO] Query executed: query_id=550e8400-e29b-41d4-a716-446655440000, duration=123ms, rows=42
+```
+
+### Grafana Dashboard Integration (Phase 3)
+
+When logging to Loki, use the included Grafana dashboard (UID: `a958edd6-3725-414a-a66b-d5ae99afb250`) for:
+- MCP tool usage analytics (queries/sec, errors, latency p50/p95/p99)
+- InfluxDB performance monitoring (slow queries, error patterns)
+- **Correlated analysis**: Join MCP logs + InfluxDB logs by query_id
+- Real-time alerting on error rates, latency spikes
+
+Dashboard labels: `{job="influxdb-mcp-server", source="mcp_query_log"}`
+
+### Architecture
+
+Query logging uses a **pluggable backend architecture**:
+- `NullBackend`: No-op (default when disabled)
+- `StdoutBackend`: JSON to stdout (Docker log drivers, CloudWatch, etc.)
+- `LokiBackend`: Grafana Loki HTTP push (Phase 3)
+- `FileBackend`: Rotating log files (Phase 3)
+- `MultiBackend`: Log to multiple destinations simultaneously
+
+All backends are non-blocking and use async I/O. Logging errors are caught and logged to stderr without interrupting query execution.
+
+---
+
 ## Setup & Integration Guide
 
 ### 1. Environment Variables
